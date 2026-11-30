@@ -123,3 +123,44 @@ const validateBook = (book) => {
 app.listen(3001, () => {
   console.log("Server is up and running");
 });
+
+app.put("/api/books/:id", upload.single("img"), (req, res) => {
+  const book = books.find((b) => b._id === parseInt(req.params.id));
+
+  if (!book) {
+    res.status(404).send("The book you wanted to modify is not available");
+    return;
+  }
+
+  const result = validateBook(req.body);
+
+  if (result.error) {
+    res.status(400).send(result.error.details[0].message);
+    return;
+  }
+
+  book.title = req.body.title;
+  book.author = req.body.author;
+  book.description = req.body.description;
+  book.genre = req.body.genre;
+  book.available = req.body.available === "true" || req.body.available === true;
+
+  if (req.file) {
+    book.img_name = req.file.filename;
+  }
+
+  res.status(200).send(book);
+});
+
+app.delete("/api/books/:id", (req, res) => {
+  const book = books.find((b) => b._id === parseInt(req.params.id));
+
+  if (!book) {
+    res.status(404).send("The book you wanted to delete is not available");
+    return;
+  }
+
+  const index = books.indexOf(book);
+  books.splice(index, 1);
+  res.status(200).send(book);
+});
