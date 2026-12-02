@@ -1,85 +1,56 @@
 const express = require("express");
 const cors = require("cors");
 const multer = require("multer");
-const app = express();
 const Joi = require("joi");
+const mongoose = require("mongoose");
+require("dotenv").config();
+const app = express();
 app.use(express.static("public"));
 app.use(express.json());
 app.use(cors());
 
 const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-      cb(null, "./public/images/");
-    },
-    filename: (req, file, cb) => {
-      cb(null, file.originalname);
-    },
-  });
-  
-const upload = multer({ storage: storage });
-
-let books = [
-  {
-    "_id": 1,
-    "title": "Pip Plants a Planet",
-    "author": "Elin Carter",
-    "description": "A little act of kindness can grow a greener world",
-    "genre": "Environment",
-    "available": true,
-    "img_name": "book-pip-plants-a-planet.png"
+  destination: (req, file, cb) => {
+    cb(null, "./public/images/");
   },
-  {
-    "_id": 2,
-    "title": "The Cloud Collectors",
-    "author": "Nora Fields",
-    "description": "Two friends chase clouds and find something even better",
-    "genre": "Adventure, Friendship",
-    "available": true,
-    "img_name": "book-the-cloud-collectors.png"
+  filename: (req, file, cb) => {
+    cb(null, file.originalname);
   },
-  {
-    "_id": 3,
-    "title": "The Robot Who Read",
-    "author": "Kai Mendoza",
-    "description": "A Robot discovers that stories can change everything",
-    "genre": "Friendship",
-    "available": true,
-    "img_name": "book-the-robot-who-read.png"
-  },
-  {
-    "_id": 4,
-    "title": "The Mystery of Willow Creek",
-    "author": "Jack Holloway",
-    "description": "Three friends, one clue, a summer to remember",
-    "genre": "Adventure, Friendship",
-    "available": true,
-    "img_name": "book-the-mystery-of-mossy-creek.png"
-  },
-  {
-    "_id": 5,
-    "title": "A House For Everyone",
-    "author": "Mateo Singh",
-    "description": "Different homes, one big world, a celebration of belonging",
-    "genre": "Animals, Friendship",
-    "available": true,
-    "img_name": "book-a-house-for-everyone.png"
-  },
-  {
-    "_id": 6,
-    "title": "Stella and The Shooting Star",
-    "author": "Priya Raman",
-    "description": "The biggest dreams start with a small wish",
-    "genre": "Adventure",
-    "available": true,
-    "img_name": "book-stella-and-the-shooting-star.png"
-  }
-]
-
-app.get("/api/books", (req,res)=>{
-    res.send(books)
 });
 
-app.post("/api/books", upload.single("img"), (req, res) => {
+const upload = multer({ storage: storage });
+
+mongoose
+  .connect(process.env.MONGODB_URI)
+  .then(() => {
+    console.log("connected to mongodb");
+  })
+  .catch((error) => {
+    console.log("couldn't connect to mongodb", error);
+  });
+
+const bookSchema = new mongoose.Schema({
+  title: String,
+  author: String,
+  description: String,
+  genre: String,
+  available: Boolean,
+  img_name: String,
+});
+
+const Book = mongoose.model("Book", bookSchema);
+
+app.get("/api/books", async (req, res) => {
+  const books = await Book.find();
+  res.send(books);
+});
+
+app.get("/api/books/:id", async (req, res) => {
+  const book = await Book.findById(req.params.id);
+  res.send(book);
+});
+
+app.post("/api/books", upload.single("img"), async (req, res) => {
   const result = validateBook(req.body);
 
   if (result.error) {
@@ -88,8 +59,33 @@ app.post("/api/books", upload.single("img"), (req, res) => {
     return;
   }
 
-  const book = {
-    _id: books.length + 1,
+  const book = new Book({
+    title: req.body.title,
+    author: req.body.author,
+    description: req.body.description,
+    genre: req.body.genre,
+    available: req.body.available === "true" || req.body.available === true,
+  });
+
+  if (req.file) {
+    book.img_name = req.file.filename;
+  }
+
+  const newBook = await book.save();
+  
+  res.status(200).send(newBook);
+});
+
+app.put("/api/books/:id", upload.single("img"), async (req, res) => {
+  const result = validateBook(req.body);
+
+  if (result.error) {
+    console.log("Error in validation");
+    res.status(400).send(result.error.details[0].message);
+    return;
+  }
+
+  const fieldsToUpdate = {
     title: req.body.title,
     author: req.body.author,
     description: req.body.description,
@@ -98,10 +94,27 @@ app.post("/api/books", upload.single("img"), (req, res) => {
   };
 
   if (req.file) {
-    book.img_name = req.file.filename;
+    fieldsToUpdate.img_name = req.file.filename;
   }
 
-  books.push(book);
+  const success = await Book.updateOne({ _id: req.params.id }, fieldsToUpdate);
+
+  if (!success) {
+    res.status(404).send("Book not found");
+    return;
+  }
+
+  const book = await Book.findById(req.params.id);
+  res.status(200).send(book);
+});
+
+app.delete("/api/books/:id", async (req, res) => {
+  const book = await Book.findByIdAndDelete(req.params.id);
+
+  if (!book) {
+    res.status(404).send("The book you wanted to delete is not available");
+    return;
+  }
 
   res.status(200).send(book);
 });
@@ -122,45 +135,4 @@ const validateBook = (book) => {
 
 app.listen(3001, () => {
   console.log("Server is up and running");
-});
-
-app.put("/api/books/:id", upload.single("img"), (req, res) => {
-  const book = books.find((b) => b._id === parseInt(req.params.id));
-
-  if (!book) {
-    res.status(404).send("The book you wanted to modify is not available");
-    return;
-  }
-
-  const result = validateBook(req.body);
-
-  if (result.error) {
-    res.status(400).send(result.error.details[0].message);
-    return;
-  }
-
-  book.title = req.body.title;
-  book.author = req.body.author;
-  book.description = req.body.description;
-  book.genre = req.body.genre;
-  book.available = req.body.available === "true" || req.body.available === true;
-
-  if (req.file) {
-    book.img_name = req.file.filename;
-  }
-
-  res.status(200).send(book);
-});
-
-app.delete("/api/books/:id", (req, res) => {
-  const book = books.find((b) => b._id === parseInt(req.params.id));
-
-  if (!book) {
-    res.status(404).send("The book you wanted to delete is not available");
-    return;
-  }
-
-  const index = books.indexOf(book);
-  books.splice(index, 1);
-  res.status(200).send(book);
 });
